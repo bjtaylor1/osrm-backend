@@ -34,6 +34,7 @@ class ExtractionContainers
     void PrepareManeuverOverrides(const ReferencedWays &maneuver_override_ways);
     void PrepareRestrictions(const ReferencedWays &restriction_ways);
     void PrepareEdges(ScriptingEnvironment &scripting_environment);
+    void FilterHighSpeedCrossings();
 
     void WriteCharData(const std::string &file_name);
 
@@ -51,6 +52,8 @@ class ExtractionContainers
     NodeVector all_nodes_list;
     EdgeVector all_edges_list;
     AnnotationDataVector all_edges_annotation_data_list;
+    // Only candidate annotations are recorded; never serialized to routing data.
+    std::unordered_map<AnnotationID, OSMWayID> high_speed_crossing_ways;
     NameCharData name_char_data;
     NameOffsets name_offsets;
     WayIDVector ways_list;

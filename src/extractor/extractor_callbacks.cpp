@@ -444,6 +444,12 @@ void ExtractorCallbacks::ProcessWay(const osmium::Way &input_way, const Extracti
     if (in_forward_direction)
     { // add (forward) segments or (forward,backward) for non-split edges in backward direction
         const auto annotation_data_id = external_memory.all_edges_annotation_data_list.size();
+        if (parsed_way.high_speed_crossing_candidate)
+        {
+            external_memory.high_speed_crossing_ways.emplace(
+                static_cast<AnnotationID>(annotation_data_id),
+                OSMWayID{static_cast<std::uint64_t>(input_way.id())});
+        }
         external_memory.all_edges_annotation_data_list.push_back({forward_name_id,
                                                                   turn_lane_id_forward,
                                                                   forward_classes,
@@ -479,6 +485,12 @@ void ExtractorCallbacks::ProcessWay(const osmium::Way &input_way, const Extracti
     if (in_backward_direction && (!in_forward_direction || split_edge))
     { // add (backward) segments for split edges or not in forward direction
         const auto annotation_data_id = external_memory.all_edges_annotation_data_list.size();
+        if (parsed_way.high_speed_crossing_candidate)
+        {
+            external_memory.high_speed_crossing_ways.emplace(
+                static_cast<AnnotationID>(annotation_data_id),
+                OSMWayID{static_cast<std::uint64_t>(input_way.id())});
+        }
         external_memory.all_edges_annotation_data_list.push_back({backward_name_id,
                                                                   turn_lane_id_backward,
                                                                   backward_classes,

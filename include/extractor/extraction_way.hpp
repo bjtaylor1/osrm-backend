@@ -60,6 +60,7 @@ struct ExtractionWay
         forward_restricted = false;
         backward_restricted = false;
         is_left_hand_driving = false;
+        high_speed_crossing_candidate = false;
         highway_turn_classification = 0;
         access_turn_classification = 0;
     }
@@ -121,7 +122,9 @@ struct ExtractionWay
     bool forward_restricted : 1;
     bool backward_restricted : 1;
     bool is_left_hand_driving : 1;
-    bool : 2;
+    // Extraction-only marker: discard unless part of a short connection.
+    bool high_speed_crossing_candidate : 1;
+    bool : 1;
 
     // user classifications for turn penalties
     std::uint8_t highway_turn_classification : 4;

@@ -5,6 +5,7 @@
 #include "extractor/name_table.hpp"
 #include "extractor/restriction.hpp"
 #include "extractor/serialization.hpp"
+#include "extractor/short_crossing_filter.hpp"
 #include "util/coordinate_calculation.hpp"
 #include "util/integer_range.hpp"
 
@@ -550,6 +551,92 @@ void ExtractionContainers::PrepareNodes()
     util::Log() << "Processed " << max_internal_node_id << " nodes";
 }
 
+void ExtractionContainers::FilterHighSpeedCrossings()
+{
+    if (high_speed_crossing_ways.empty())
+        return;
+
+    std::vector<CrossingArc> arcs;
+    // Each directed arc maps back to an edge and its forward/backward flag.
+    std::vector<std::pair<std::size_t, bool>> origins;
+    std::unordered_set<NodeID> candidate_nodes;
+    for (std::size_t i = 0; i < all_edges_list.size(); ++i)
+    {
+        const auto &edge = all_edges_list[i].result;
+        if (edge.source == SPECIAL_NODEID || edge.target == SPECIAL_NODEID ||
+            !high_speed_crossing_ways.count(edge.annotation_data))
+            continue;
+        candidate_nodes.insert(edge.source);
+        candidate_nodes.insert(edge.target);
+        const auto add = [&](NodeID source, NodeID target, bool forward)
+        {
+            arcs.push_back({source, target, static_cast<float>(edge.distance)});
+            origins.emplace_back(i, forward);
+        };
+        if (edge.flags.forward)
+            add(edge.source, edge.target, true);
+        if (edge.flags.backward)
+            add(edge.target, edge.source, false);
+    }
+
+    std::unordered_set<NodeID> entries, exits;
+    for (const auto &internal : all_edges_list)
+    {
+        const auto &edge = internal.result;
+        if (edge.source == SPECIAL_NODEID || edge.target == SPECIAL_NODEID ||
+            high_speed_crossing_ways.count(edge.annotation_data))
+            continue;
+        const auto connect = [&](NodeID source, NodeID target)
+        {
+            if (candidate_nodes.count(source))
+                exits.insert(source);
+            if (candidate_nodes.count(target))
+                entries.insert(target);
+        };
+        if (edge.flags.forward)
+            connect(edge.source, edge.target);
+        if (edge.flags.backward)
+            connect(edge.target, edge.source);
+    }
+
+    const auto keep = FilterShortCrossings(arcs, entries, exits, 50.);
+    // Clear both directions first, then restore only accepted directed arcs.
+    for (const auto &origin : origins)
+    {
+        auto &flags = all_edges_list[origin.first].result.flags;
+        flags.forward = false;
+        flags.backward = false;
+    }
+    std::size_t accepted = 0;
+    for (std::size_t i = 0; i < arcs.size(); ++i)
+    {
+        if (!keep[i])
+            continue;
+        const auto [index, forward] = origins[i];
+        auto &edge = all_edges_list[index].result;
+        if (forward)
+            edge.flags.forward = true;
+        else
+            edge.flags.backward = true;
+        ++accepted;
+        // INFO deliberately makes diagnostic output visible in release builds.
+        util::Log() << "[short-crossing] accepted way_id="
+                    << high_speed_crossing_ways.at(edge.annotation_data)
+                    << " from_osm_node=" << used_node_id_list[arcs[i].source]
+                    << " to_osm_node=" << used_node_id_list[arcs[i].target]
+                    << " segment_distance=" << arcs[i].distance << "m (path < 50m)";
+    }
+    for (const auto &origin : origins)
+    {
+        auto &edge = all_edges_list[origin.first].result;
+        if (!edge.flags.forward && !edge.flags.backward)
+            edge.source = edge.target = SPECIAL_NODEID;
+    }
+    util::Log() << "[short-crossing] retained " << accepted << " of " << arcs.size()
+                << " candidate directed segments (limit < 50m)";
+    high_speed_crossing_ways.clear();
+}
+
 void ExtractionContainers::PrepareEdges(ScriptingEnvironment &scripting_environment)
 {
     // Sort edges by start.
@@ -737,6 +824,8 @@ void ExtractionContainers::PrepareEdges(ScriptingEnvironment &scripting_environm
         TIMER_STOP(compute_weights);
         log << "ok, after " << TIMER_SEC(compute_weights) << "s";
     }
+
+    FilterHighSpeedCrossings();
 
     // Sort edges by start.
     {

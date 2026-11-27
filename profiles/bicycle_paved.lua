@@ -376,6 +376,12 @@ function handle_bicycle_tags(profile,way,result,data)
         " bicycle=" .. tostring(data.bicycle) .. " junction=" .. tostring(data.junction))
   end
 
+  if safety_result == false then
+    result.forward_mode = mode.inaccessible
+    result.backward_mode = mode.inaccessible
+    return false
+  end
+
   debug_way(way,result,data,"after safety_handler")
 
   -- maxspeed
@@ -550,11 +556,15 @@ end
 
 
 function safety_handler(profile,way,result,data)
-  if (data.maxspeed > 110 or data.bicycle == 'unsuitable') and (not (data.junction == 'roundabout')) then
-    data.forward_rate = 0
-    data.backward_rate = 0
+  if data.bicycle == 'unsuitable' then
+    result.forward_rate = 0
+    result.backward_rate = 0
     return false
   end
+
+  -- Keep these temporarily: C++ filters connected stretches to less than 50m.
+  -- Preserve the existing roundabout exception.
+  result.high_speed_crossing_candidate = data.maxspeed > 110 and data.junction ~= 'roundabout'
 
   -- convert duration into cyclability
   if profile.properties.weight_name == 'cyclability' then
@@ -715,6 +725,13 @@ function process_way(profile, way, result)
     -- set classification of ways relevant for turns
     WayHandlers.way_classification_for_turn
   }
+
+  -- Unsuitable remains excluded even when a way is surface-whitelisted.
+  if way:get_value_by_key('bicycle') == 'unsuitable' then
+    result.forward_mode = mode.inaccessible
+    result.backward_mode = mode.inaccessible
+    return
+  end
 
   local id=way:id()
   if(SurfaceWhitelist.whitelist_ways_by_id[id]==true) then

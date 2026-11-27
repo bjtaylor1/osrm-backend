@@ -468,6 +468,10 @@ void Sol2ScriptingEnvironment::InitContext(LuaScriptingContext &context)
         "is_startpoint",
         sol::property([](const ExtractionWay &way) { return way.is_startpoint; },
                       [](ExtractionWay &way, bool flag) { way.is_startpoint = flag; }),
+        "high_speed_crossing_candidate",
+        sol::property(
+            [](const ExtractionWay &way) { return way.high_speed_crossing_candidate; },
+            [](ExtractionWay &way, bool flag) { way.high_speed_crossing_candidate = flag; }),
         "forward_restricted",
         sol::property([](const ExtractionWay &way) { return way.forward_restricted; },
                       [](ExtractionWay &way, bool flag) { way.forward_restricted = flag; }),
