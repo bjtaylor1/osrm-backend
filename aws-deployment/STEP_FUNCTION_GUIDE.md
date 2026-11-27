@@ -29,6 +29,39 @@ The OSRM deployment pipeline consists of several interconnected files that must 
 
 ## Executing the Step Function
 
+### Publishing server startup and token configuration changes
+
+From the repository root, run:
+
+```sh
+bash aws-deployment/setup-stepfunctions.sh
+```
+
+This uploads `nginxconfig.txt` and `validate_token.lua` to
+`s3://my-osrm-data-715/config/`, then updates the Lambda packages (including the
+startup script) and Step Function definitions. Uploading the configuration files
+alone does not update the startup script bundled in `osrm-deploy-server`.
+Wait for the deploy Lambda's code update to finish before starting DeployServer:
+
+```sh
+aws lambda wait function-updated --function-name osrm-deploy-server --region us-east-1
+```
+
+New instances require a Debian/Ubuntu RouterImage with an apt repository providing
+`libnginx-mod-http-lua`. Startup installs the package noninteractively, verifies the
+module is enabled, stages both configuration downloads, tests Nginx, and reloads
+it before downloading routing data. Failures stop startup and are logged in
+`/tmp/startup.log`; module configuration diagnostics are in
+`/tmp/nginx-startup-config.log`. Existing servers are not updated by publishing.
+
+The existing DeployServer input is unchanged, including `profile`,
+`root_volume_size`, and `target_group_name`. No routing data rebuild is required.
+On a new server, check `sudo nginx -t` and `/tmp/startup.log`. Requests to `/route`,
+`/nearest`, and `/match` without a token or with an invalid token should return
+HTTP 403 with `Forbidden`. A request with a fresh valid token should reach OSRM
+without an `InvalidQuery` error at the token parameter. The load balancer's
+dedicated healthcheck paths remain exempt from token validation.
+
 ### DeployServer Step Function
 
 This step function deploys a server without building new data. Use this when you already have processed OSRM data available.

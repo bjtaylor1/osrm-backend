@@ -47,6 +47,34 @@ EOF
 
 log_progress "Server initializing at $(date)"
 
+trap 'echo "$(date): ERROR: startup failed at line $LINENO" >&2' ERR
+
+log_progress "Installing nginx Lua module"
+command -v apt-get >/dev/null || handle_error "RouterImage must support apt-get and libnginx-mod-http-lua"
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libnginx-mod-http-lua
+
+# The distribution package enables its dynamic module through modules-enabled.
+nginx -T > /tmp/nginx-startup-config.log 2>&1 || handle_error "Nginx configuration failed after module installation; see /tmp/nginx-startup-config.log"
+grep -Eq '^[[:space:]]*load_module[[:space:]].*ngx_http_lua_module' /tmp/nginx-startup-config.log || handle_error "Nginx Lua module is not enabled"
+
+log_progress "Downloading nginx configuration"
+CONFIG_STAGE=$(mktemp -d)
+trap 'rm -rf "$CONFIG_STAGE"' EXIT
+aws s3 cp "s3://my-osrm-data-715/config/validate_token.lua" "$CONFIG_STAGE/validate_token.lua"
+aws s3 cp "s3://my-osrm-data-715/config/nginxconfig.txt" "$CONFIG_STAGE/nginxconfig.txt"
+test -s "$CONFIG_STAGE/validate_token.lua" || handle_error "Downloaded token validator is empty"
+test -s "$CONFIG_STAGE/nginxconfig.txt" || handle_error "Downloaded nginx configuration is empty"
+mkdir -p /etc/nginx/lua
+install -m 644 "$CONFIG_STAGE/validate_token.lua" /etc/nginx/lua/validate_token.lua
+install -m 644 "$CONFIG_STAGE/nginxconfig.txt" /etc/nginx/sites-available/default
+
+log_progress "Testing nginx configuration"
+nginx -t || handle_error "Invalid nginx configuration"
+
+log_progress "Reloading nginx"
+systemctl reload nginx
+
 # Find all unmounted NVMe instance store devices (excluding boot device and any with mounted partitions)
 mapfile -t NVME_DEVS < <(
     for dev in /dev/nvme[0-9]*n[0-9]*; do
@@ -114,17 +142,6 @@ cd /data
 
 log_progress "Downloading processed data for region: ${ROUTER_REGION}, profile ${PROFILE}"
 aws s3 cp --recursive "s3://my-osrm-data-715/output/${PROFILE}/" ./ --exclude "*" --include "${ROUTER_REGION}.*" --exclude "*.osm.pbf"
-
-log_progress "Downloading nginx configuration"
-mkdir -p /etc/nginx/lua
-aws s3 cp "s3://my-osrm-data-715/config/validate_token.lua" /etc/nginx/lua/validate_token.lua
-aws s3 cp "s3://my-osrm-data-715/config/nginxconfig.txt" /etc/nginx/sites-available/default
-
-log_progress "Testing nginx configuration"
-nginx -t || handle_error "Invalid nginx configuration"
-
-log_progress "Reloading nginx"
-systemctl reload nginx
 
 setup_router_service "${ROUTER_REGION}"
 

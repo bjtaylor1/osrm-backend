@@ -5,6 +5,10 @@ SCRIPT_DIR=$(dirname "$0")
 ACCOUNT_ID=259514351789
 export AWS_PAGER=""
 
+# Publish both files before publishing the Lambda containing the startup script.
+aws s3 cp "$SCRIPT_DIR/validate_token.lua" s3://my-osrm-data-715/config/validate_token.lua
+aws s3 cp "$SCRIPT_DIR/nginxconfig.txt" s3://my-osrm-data-715/config/nginxconfig.txt
+
 if ! aws iam get-role --role-name lambda-osrm-role 2>/dev/null; then
   aws iam create-role --role-name lambda-osrm-role --assume-role-policy-document file://$SCRIPT_DIR/lambda-trust-policy.json
   aws iam attach-role-policy --role-name lambda-osrm-role --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
